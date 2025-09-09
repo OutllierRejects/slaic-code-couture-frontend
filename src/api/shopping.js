@@ -79,4 +79,6 @@ export default {
   processImage,
   executeOrder,
   apiHealth,
+  normalizeToSupplierCards,
+  searchSuppliers
 };

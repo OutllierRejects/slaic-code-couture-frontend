@@ -1,7 +1,10 @@
-// Base URL from env or fallback to localhost
-export const API_BASE = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
+// src/api/shopping.js
 
-// Helper to handle query params
+// ---- Base URL (no trailing slash) ------------------------------------------
+export const API_BASE = (import.meta.env.VITE_API_BASE || "http://localhost:8000")
+  .replace(/\/+$/, "");
+
+// ---- Internal helpers -------------------------------------------------------
 function toQS(query) {
   if (!query) return "";
   const usp = new URLSearchParams();
@@ -15,7 +18,11 @@ function toQS(query) {
 }
 
 // Generic request with JSON + FormData support
-async function request(path, { method = "GET", body, headers, query } = {}, timeoutMs = 20000) {
+async function request(
+  path,
+  { method = "GET", body, headers, query } = {},
+  timeoutMs = 20000
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -35,7 +42,11 @@ async function request(path, { method = "GET", body, headers, query } = {}, time
 
     const txt = await res.text();
     let json;
-    try { json = txt ? JSON.parse(txt) : null; } catch { json = { raw: txt }; }
+    try {
+      json = txt ? JSON.parse(txt) : null;
+    } catch {
+      json = { raw: txt };
+    }
 
     if (!res.ok) {
       const msg = json?.message || json?.detail || `HTTP ${res.status}`;
@@ -48,7 +59,7 @@ async function request(path, { method = "GET", body, headers, query } = {}, time
   }
 }
 
-// ---- API helpers ----
+// ---- API helpers ------------------------------------------------------------
 
 // POST /chat/text
 export function processText({ text } = {}) {
@@ -72,6 +83,52 @@ export function apiHealth() {
   return request("/chat/health");
 }
 
+// ---- Normalizers / client helpers ------------------------------------------
+
+// Normalize backend response to supplier cards
+export function normalizeToSupplierCards(data) {
+  const candidates =
+    (data && typeof data === "object" && (data.suppliers || data.results || data.data)) ||
+    (Array.isArray(data) ? data : null);
+
+  if (!Array.isArray(candidates)) return [];
+
+  return candidates.map((s, i) => {
+    const price = s.price ?? {};
+    const lead = s.lead_time ?? {};
+    const resp = s.responseHours ?? {};
+
+    return {
+      id: s.id ?? `${i}`,
+      name: s.name ?? s.title ?? s.company ?? "Unknown Supplier",
+      rating: Number(s.rating ?? s.score ?? 0),
+      city: s.city ?? s.location?.city ?? "—",
+      country: s.country ?? s.location?.country ?? "—",
+      priceMin: Number(s.priceMin ?? price.min ?? s.minPrice ?? 0),
+      priceMax: Number(s.priceMax ?? price.max ?? s.maxPrice ?? 0),
+      leadMin: Number(s.leadMin ?? lead.min ?? s.leadMinDays ?? 0),
+      leadMax: Number(s.leadMax ?? lead.max ?? s.leadMaxDays ?? 0),
+      respMinH: Number(s.respMinH ?? resp.min ?? 0),
+      respMaxH: Number(s.respMaxH ?? resp.max ?? 0),
+      moq: Number(s.moq ?? s.minimum_order ?? s.minimum_order_quantity ?? 0),
+      certs: Array.isArray(s.certs ?? s.certifications) ? s.certs ?? s.certifications : [],
+      specs: Array.isArray(s.specs ?? s.specialties) ? s.specs ?? s.specialties : [],
+    };
+  });
+}
+
+// Optional search helper
+export async function searchSuppliers(query, filters, sort) {
+  try {
+    const res = await processText({ text: query });
+    return normalizeToSupplierCards(res?.data || res);
+  } catch (err) {
+    console.error("[shopping.js searchSuppliers]", err);
+    return [];
+  }
+}
+
+// ---- Default export ---------------------------------------------------------
 export default {
   API_BASE,
   request,
@@ -80,5 +137,6 @@ export default {
   executeOrder,
   apiHealth,
   normalizeToSupplierCards,
-  searchSuppliers
+  searchSuppliers,
 };
+
